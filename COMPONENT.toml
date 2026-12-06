@@ -1,0 +1,26 @@
+# ---
+# schema: .sigmaos-component JSON schema
+# ---
+
+[component]
+name = "sigmaos-btrfs"
+kind = "system_tool"
+version = "0.1.0"
+format = "bash"
+id = "sigmaos-btrfs"
+license = "GPL-3.0-or-later"
+description = "Btrfs filesystem manager — subvolumes, snapshots, scrub, balance."
+
+[component.metadata]
+category = "sigmaos"
+branch = "main"
+docs = "github-wiki"
+
+[contract]
+provides = ["filesystem"]
+depends_on = []
+
+[maturity]
+status = "Stable"
+test_evidence = "bash -n clean; live-verified commands"
+next_milestone = ""

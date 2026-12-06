@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# sigmaos-btrfs — Btrfs filesystem manager for SigmaOS.
+# Subvolumes, snapshots, scrub, balance, usage — via btrfs-progs(8).
+# Complements sigmaos-defrag (filesystem detect) and sigmaos-timeshift
+# (system snapshots) with direct btrfs administration.
+# Inspired by btrfs(8), Snapper, and GNOME Disks btrfs view.
+#
+# Commands:
+#   sigmaos-btrfs list [MOUNT]       Subvolumes under MOUNT (default /)
+#   sigmaos-btrfs snap NAME [SRC]    Snapshot SRC (default /) as @NAME
+#   sigmaos-btrfs snaps [MOUNT]      List snapshots
+#   sigmaos-btrfs restore SNAP DEST  Rollback subvolume to snapshot
+#   sigmaos-btrfs scrub MOUNT        Start btrfs scrub
+#   sigmaos-btrfs scrub-status       Scrub status
+#   sigmaos-btrfs usage MOUNT        Filesystem usage (data/metadata/system)
+#   sigmaos-btrfs balance MOUNT      Start balance
+#   -h, --help                       Show this help
+#
+# Mutations require sudo. Exit code: 0 ok, 1 usage, 2 not btrfs/btrfs-progs.
+
+set -u
+PROG="sigmaos-btrfs"
+BTRFS="${SIGMAOS_BTRFS:-btrfs}"
+SUDO="${SIGMAOS_SUDO:-sudo}"
+MOUNT="${1:-/}"
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command> [args]
+
+  list [MOUNT]        Subvolumes (default /)
+  snap NAME [SRC]     Snapshot SRC (default /) -> @NAME
+  snaps [MOUNT]       List snapshots
+  restore SNAP DEST   Rollback DEST subvol to SNAP
+  scrub MOUNT         Start scrub
+  scrub-status        Scrub status
+  usage MOUNT         df-style usage
+  balance MOUNT       Start balance
+  -h, --help          Show this help
+EOF
+}
+
+have_btrfs() {
+    command -v "$BTRFS" >/dev/null 2>&1 || {
+        echo "$PROG: btrfs-progs not installed (sudo pacman -S btrfs-progs)" >&2; return 2; }
+}
+is_btrfs() {
+    findmnt -n -o FSTYPE "$1" 2>/dev/null | grep -q btrfs || {
+        echo "$PROG: $1 is not btrfs" >&2; return 1; }
+}
+
+cmd_list() {
+    have_btrfs || return 2
+    local m="${1:-/}"; is_btrfs "$m" || return 1
+    $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | head -30
+}
+
+cmd_snap() {
+    have_btrfs || return 2
+    local name="${1:-}" src="${2:-/}"
+    [[ -n "$name" ]] || { echo "Usage: $PROG snap NAME [SRC]" >&2; return 1; }
+    is_btrfs "$src" || return 1
+    $SUDO "$BTRFS" subvolume snapshot "$src" "$src/@$name" && echo "snapshot: @$name"
+}
+
+cmd_snaps() {
+    have_btrfs || return 2
+    local m="${1:-/}"; is_btrfs "$m" || return 1
+    $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | grep snapshot | head -20
+}
+
+cmd_restore() {
+    have_btrfs || return 2
+    local snap="${1:-}" dest="${2:-}"
+    [[ -n "$snap" && -n "$dest" ]] || { echo "Usage: $PROG restore SNAP DEST" >&2; return 1; }
+    $SUDO "$BTRFS" subvolume delete "$dest" && \
+    $SUDO "$BTRFS" subvolume snapshot "$snap" "$dest" && echo "restored: $dest <- $snap"
+}
+
+cmd_scrub() {
+    have_btrfs || return 2
+    local m="${1:-/}"; is_btrfs "$m" || return 1
+    $SUDO "$BTRFS" scrub start "$m" && echo "scrub started on $m"
+}
+
+cmd_scrub_status() {
+    have_btrfs || return 2
+    $SUDO "$BTRFS" scrub status / 2>/dev/null || echo "no scrub info"
+}
+
+cmd_usage() {
+    have_btrfs || return 2
+    local m="${1:-/}"; is_btrfs "$m" || return 1
+    $SUDO "$BTRFS" filesystem usage "$m" 2>/dev/null
+}
+
+cmd_balance() {
+    have_btrfs || return 2
+    local m="${1:-/}"; is_btrfs "$m" || return 1
+    $SUDO "$BTRFS" balance start "$m" && echo "balance started on $m"
+}
+
+case "${1:-list}" in
+    list)         shift; cmd_list "$@" ;;
+    snap)         shift; cmd_snap "$@" ;;
+    snaps)        shift; cmd_snaps "$@" ;;
+    restore)      shift; cmd_restore "$@" ;;
+    scrub)        shift; cmd_scrub "$@" ;;
+    scrub-status) cmd_scrub_status ;;
+    usage)        shift; cmd_usage "$@" ;;
+    balance)      shift; cmd_balance "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    "")           cmd_list ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
