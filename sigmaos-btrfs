@@ -49,24 +49,51 @@ is_btrfs() {
         echo "$PROG: $1 is not btrfs" >&2; return 1; }
 }
 
+subs_json() {
+    python3 -c '
+import sys, json, re
+out = []
+for line in sys.stdin:
+    m = re.match(r"^ID\s+(\d+)\s+top level\s+(\d+)\s+path\s+(\S.*)$", line.strip())
+    if m:
+        out.append({"id": int(m.group(1)), "top_level": int(m.group(2)), "path": m.group(3)})
+print(json.dumps(out))
+'
+}
+
 cmd_list() {
     have_btrfs || return 2
+    local json=0 args=()
+    for a in "$@"; do [[ "$a" == --json ]] && json=1 || args+=("$a"); done
+    set -- "${args[@]:-}"
     local m="${1:-/}"; is_btrfs "$m" || return 1
-    $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | head -30
+    if (( json )); then
+        $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | subs_json
+    else
+        $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | head -30
+    fi
 }
 
 cmd_snap() {
     have_btrfs || return 2
     local name="${1:-}" src="${2:-/}"
     [[ -n "$name" ]] || { echo "Usage: $PROG snap NAME [SRC]" >&2; return 1; }
+    [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || { echo "$PROG: invalid snapshot name: $name" >&2; return 1; }
     is_btrfs "$src" || return 1
     $SUDO "$BTRFS" subvolume snapshot "$src" "$src/@$name" && echo "snapshot: @$name"
 }
 
 cmd_snaps() {
     have_btrfs || return 2
+    local json=0 args=()
+    for a in "$@"; do [[ "$a" == --json ]] && json=1 || args+=("$a"); done
+    set -- "${args[@]:-}"
     local m="${1:-/}"; is_btrfs "$m" || return 1
-    $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | grep snapshot | head -20
+    if (( json )); then
+        $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | grep snapshot | subs_json
+    else
+        $SUDO "$BTRFS" subvolume list "$m" 2>/dev/null | grep snapshot | head -20
+    fi
 }
 
 cmd_restore() {
