@@ -27,3 +27,6 @@ jobs:
 
       - name: Smoke (--help)
         run: ./sigmaos-btrfs --help >/dev/null
+
+      - name: Smoke tests
+        run: bash tests/smoke.sh
