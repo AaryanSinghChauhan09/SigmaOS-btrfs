@@ -1,6 +1,6 @@
 ---
 name: sigmaos-btrfs-maintenance
-description: Maintain SigmaOS-btrfs (sigmaos): Btrfs filesystem manager — subvolumes, snapshots, scrub, balance.
+description: "Maintain SigmaOS-btrfs (sigmaos): Btrfs filesystem manager — subvolumes, snapshots, scrub, balance."
 ---
 
 # SigmaOS-btrfs Maintenance & Parity Skill
