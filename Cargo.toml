@@ -3,7 +3,7 @@ name = "sigmaos-btrfs"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Btrfs filesystem manager â subvolumes, snapshots, scrub, balance."
+description = "Btrfs filesystem manager — subvolumes, snapshots, scrub, balance."
 [[bin]]
 name = "sigmaos-btrfs"
 path = "src/main.rs"
