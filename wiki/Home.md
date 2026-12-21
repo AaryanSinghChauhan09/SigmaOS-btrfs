@@ -4,7 +4,7 @@ Btrfs filesystem manager — subvolumes, snapshots, scrub, balance.
 
 ## Overview
 
-`SigmaOS-btrfs` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-btrfs` — Btrfs filesystem manager — subvolumes, snapshots, scrub, balance. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, tested code, and SigmaOS identity only.
 
