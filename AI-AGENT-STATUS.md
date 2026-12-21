@@ -8,10 +8,10 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 
 - **Component:** SigmaOS-btrfs
 - **Description:** Btrfs filesystem manager — subvolumes, snapshots, scrub, balance.
-- **Implementation:** Rust crate — 1 source file(s), ~93 LOC + shell tool(s): `sigmaos-btrfs`
+- **Implementation:** Rust — 2 source file(s), ~133 LOC + 2 shell script(s), ~111 LOC + shell tool(s): `sigmaos-btrfs`
 - **Language:** rust · **Maturity:** Stable
 - **Tests:** `tests/` present · **CI workflows:** 1
-- **Last commit:** docs: add cargo gate for Rust crate alongside shell tool (2026-12-21)
+- **Last commit:** docs(readme): regenerate — Quick start + What's next sections (2026-12-21)
 - **Working tree:** clean
 
 ## Connection status
