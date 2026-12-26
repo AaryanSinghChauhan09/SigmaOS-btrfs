@@ -2,7 +2,7 @@
 
 - **Description:** Btrfs filesystem manager — subvolumes, snapshots, scrub, balance.
 - **Kind:** system_tool
-- **Language:** Rust · **Maturity:** Stable
+- **Language:** rust · **Maturity:** Stable
 - **Implementation:** Rust crate — 1 source file(s), ~93 non-empty LOC + shell tool(s): `sigmaos-btrfs`
 - **Tests:** `tests/` present
 - **Provides:** `filesystem`
