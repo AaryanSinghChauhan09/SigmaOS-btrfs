@@ -8,5 +8,5 @@ description = "Btrfs filesystem manager — subvolumes, snapshots, scrub, balanc
 [[bin]]
 name = "sigmaos-btrfs"
 path = "src/main.rs"
+
 [dependencies]
-serde = { version = "1.0", features = ["derive"] }

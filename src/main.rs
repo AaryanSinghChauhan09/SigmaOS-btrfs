@@ -1,37 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![forbid(unsafe_code)]
 #![deny(clippy::all)]
-//! sigmaos-btrfs — Btrfs subvolume layout planner and mount-option validator.
+//! sigmaos-btrfs — Btrfs subvolume layout planner and maintenance CLI.
 
 use std::env;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: sigmaos-btrfs <command> [args]\n\
+use sigmaos_btrfs::{balance_argv, render_fstab, scrub_argv, snapshot_argv, SUBVOLUMES};
+
+const USAGE: &str = "usage: sigmaos-btrfs <command> [args] [--json] [--dry-run] [--version]\n\
 commands:\n\
   layout                                   print canonical SigmaOS subvolume layout\n\
   fstab <uuid>                             render zstd-compressed fstab entries\n\
-  snapshot-cmd <src> <dst> [--readonly]    print btrfs snapshot command";
+  snapshot-cmd <src> <dst> [--readonly]    print btrfs snapshot command\n\
+  scrub-cmd <mount>                        print btrfs scrub start command\n\
+  balance-cmd <mount> [--dusage <pct>]     print btrfs balance start command";
 
-const SUBVOLUMES: &[(&str, &str)] = &[
-    ("@", "/"),
-    ("@home", "/home"),
-    ("@log", "/var/log"),
-    ("@pkg", "/var/cache/pkg"),
-    ("@snapshots", "/.snapshots"),
-];
-
-fn valid_uuid(u: &str) -> bool {
-    let parts: Vec<&str> = u.split('-').collect();
-    let lens = [8, 4, 4, 4, 12];
-    parts.len() == 5
-        && parts
-            .iter()
-            .zip(lens.iter())
-            .all(|(p, l)| p.len() == *l && p.chars().all(|c| c.is_ascii_hexdigit()))
+fn json_escape(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn valid_path(p: &str) -> bool {
-    p.starts_with('/') && !p.contains("..") && !p.contains([' ', '\n', ';'])
+fn print_cmd(argv: &[String], json: bool, dry_run: bool) {
+    if json {
+        let items: Vec<String> = argv.iter().map(|a| json_escape(a)).collect();
+        println!("{{\"dry_run\":{},\"argv\":[{}]}}", dry_run, items.join(","));
+    } else if dry_run {
+        println!("[dry-run] {}", argv.join(" "));
+    } else {
+        println!("{}", argv.join(" "));
+    }
 }
 
 fn main() -> ExitCode {
@@ -40,49 +37,120 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    if matches!(cmd, "-V" | "--version") {
+        println!("sigmaos-btrfs {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    if matches!(cmd, "-h" | "--help") {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    let json = args.iter().any(|a| a == "--json");
+    let dry_run = args.iter().any(|a| a == "--dry-run");
+    let pos: Vec<&str> = args
+        .iter()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .map(String::as_str)
+        .collect();
+
     match cmd {
-        "-h" | "--help" => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
-        }
         "layout" => {
-            for (sv, mp) in SUBVOLUMES {
-                println!("{sv}\t{mp}");
+            if json {
+                let items: Vec<String> = SUBVOLUMES
+                    .iter()
+                    .map(|(sv, mp)| {
+                        format!(
+                            "{{\"subvolume\":{},\"mountpoint\":{}}}",
+                            json_escape(sv),
+                            json_escape(mp)
+                        )
+                    })
+                    .collect();
+                println!("{{\"subvolumes\":[{}]}}", items.join(","));
+            } else {
+                for (sv, mp) in SUBVOLUMES {
+                    println!("{sv}\t{mp}");
+                }
             }
             ExitCode::SUCCESS
         }
         "fstab" => {
-            let Some(uuid) = args.get(1) else {
+            let Some(uuid) = pos.first() else {
                 eprintln!("{USAGE}");
                 return ExitCode::from(2);
             };
-            if !valid_uuid(uuid) {
-                eprintln!("sigmaos-btrfs: invalid UUID '{uuid}'");
-                return ExitCode::FAILURE;
+            match render_fstab(uuid) {
+                Ok(lines) => {
+                    if json {
+                        let items: Vec<String> = lines.iter().map(|l| json_escape(l)).collect();
+                        println!("{{\"entries\":[{}]}}", items.join(","));
+                    } else {
+                        for l in lines {
+                            println!("{l}");
+                        }
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("sigmaos-btrfs: {e}");
+                    ExitCode::FAILURE
+                }
             }
-            for (sv, mp) in SUBVOLUMES {
-                println!(
-                    "UUID={uuid}\t{mp}\tbtrfs\trw,noatime,compress=zstd:3,ssd,subvol={sv}\t0 0"
-                );
-            }
-            ExitCode::SUCCESS
         }
         "snapshot-cmd" => {
-            if args.len() < 3 {
+            if pos.len() < 2 {
                 eprintln!("{USAGE}");
                 return ExitCode::from(2);
             }
-            if !valid_path(&args[1]) || !valid_path(&args[2]) {
-                eprintln!("sigmaos-btrfs: paths must be absolute without '..'");
-                return ExitCode::FAILURE;
+            let ro = args.iter().any(|a| a == "--readonly" || a == "-r");
+            match snapshot_argv(pos[0], pos[1], ro) {
+                Ok(argv) => {
+                    print_cmd(&argv, json, dry_run);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("sigmaos-btrfs: {e}");
+                    ExitCode::FAILURE
+                }
             }
-            let ro = if args.iter().any(|a| a == "--readonly" || a == "-r") {
-                " -r"
-            } else {
-                ""
+        }
+        "scrub-cmd" => {
+            let Some(mount) = pos.first() else {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
             };
-            println!("btrfs subvolume snapshot{ro} {} {}", args[1], args[2]);
-            ExitCode::SUCCESS
+            match scrub_argv(mount) {
+                Ok(argv) => {
+                    print_cmd(&argv, json, dry_run);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("sigmaos-btrfs: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "balance-cmd" => {
+            let Some(mount) = pos.first() else {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            };
+            let dusage = args
+                .windows(2)
+                .find(|w| w[0] == "--dusage")
+                .and_then(|w| w[1].parse::<u8>().ok())
+                .unwrap_or(50);
+            match balance_argv(mount, dusage) {
+                Ok(argv) => {
+                    print_cmd(&argv, json, dry_run);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("sigmaos-btrfs: {e}");
+                    ExitCode::FAILURE
+                }
+            }
         }
         other => {
             eprintln!("sigmaos-btrfs: unknown command '{other}'");
